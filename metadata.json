@@ -1,0 +1,6 @@
+{
+  "name": "NOPITA Coffee – Quản lý chuỗi cà phê & trà sữa",
+  "description": "Hệ thống quản lý chuỗi cửa hàng cà phê và trà sữa NOPITA Coffee với đầy đủ nghiệp vụ POS, QR Order, KDS pha chế, Kho tự động trừ theo công thức FEFO và Chốt ca Z-report.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

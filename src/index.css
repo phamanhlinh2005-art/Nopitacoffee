@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f2ebe4;
+  --head: #7d6254;
+  --tab: #fbf7f2;
+  --th: #8f7364;
+  --ink: #4a382d;
+  --card: #ffffff;
+  --line: #b9a496;
+  --soft: #f6eee6;
+  --ok: #4f7d5c;
+  --err: #b5524a;
+  --onhead: #ffffff;
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg: #2b2420;
+  --head: #5a4439;
+  --tab: #6b5649;
+  --th: #7d6559;
+  --ink: #efe4da;
+  --card: #382f2a;
+  --line: #a58b7c;
+  --soft: #44382f;
+  --ok: #7fb589;
+  --err: #e08a82;
+  --onhead: #ffffff;
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'Lato', "Segoe UI", Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  min-height: 100vh;
+}
+
+h1, h2, h3, h4, .font-mont, .mont {
+  font-family: 'Montserrat', "Segoe UI", Arial, sans-serif;
+  font-weight: 600;
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 9999px;
+}
+
+@layer base {
+  table thead th {
+    white-space: nowrap;
+  }
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
