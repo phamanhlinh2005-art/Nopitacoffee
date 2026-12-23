@@ -5,6 +5,11 @@ import { Order, OrderStatus } from '../types';
 import { NopitaLogo } from './NopitaLogo';
 import { VietQRPaymentModal } from './VietQRPaymentModal';
 import {
+  DirectPaymentPanel,
+  DirectPaymentState,
+  createInitialDirectPaymentState,
+} from './DirectPaymentPanel';
+import {
   Search,
   ArrowLeft,
   Clock,
@@ -22,6 +27,9 @@ import {
   CreditCard,
   RefreshCw,
   Calendar,
+  Wallet,
+  Lock,
+  X,
 } from 'lucide-react';
 
 const getLocalTodayStr = () => {
@@ -178,8 +186,15 @@ export const OrderTrackingScreen: React.FC<OrderTrackingScreenProps> = ({
     return '';
   });
 
-  // VietQR payment modal for unpaid tracked orders
+  // Non-cash payment modal for unpaid tracked orders (QR / Card / E-Wallet only)
   const [payingOrder, setPayingOrder] = useState<Order | null>(null);
+  const [trackPayMethod, setTrackPayMethod] = useState<string>('Chuyển khoản / QR');
+  const [trackPayState, setTrackPayState] = useState<DirectPaymentState>(() =>
+    createInitialDirectPaymentState(0)
+  );
+  const [showTrackQrModal, setShowTrackQrModal] = useState<boolean>(false);
+  const [trackQrProvider, setTrackQrProvider] = useState<string>('VietQR');
+  const [trackPayError, setTrackPayError] = useState<string | null>(null);
   const [paymentSuccessBanner, setPaymentSuccessBanner] = useState<string | null>(null);
 
   useEffect(() => {
@@ -300,15 +315,20 @@ export const OrderTrackingScreen: React.FC<OrderTrackingScreenProps> = ({
     }
   };
 
-  const handleConfirmQrPaymentForOrder = () => {
+  const handleConfirmNonCashPaymentForOrder = (methodLabel: string) => {
     if (!payingOrder) return;
-    const res = payOrder(payingOrder.id, 'Thẻ / Ví điện tử / QR', payingOrder.total);
-    if (res.success) {
-      setPaymentSuccessBanner(
-        `Đã thanh toán thành công đơn hàng ${payingOrder.id} (${payingOrder.total.toLocaleString('vi-VN')} VND) qua Mã QR!`
-      );
+    const res = payOrder(payingOrder.id, methodLabel, payingOrder.total);
+    if (!res.success) {
+      setTrackPayError(res.error || 'Không thể hoàn tất thanh toán.');
+      setShowTrackQrModal(false);
+      return;
     }
+    setPaymentSuccessBanner(
+      `Đã thanh toán thành công đơn hàng ${payingOrder.id} (${payingOrder.total.toLocaleString('vi-VN')} VND) qua ${methodLabel}!`
+    );
+    setShowTrackQrModal(false);
     setPayingOrder(null);
+    setTrackPayError(null);
   };
 
   return (
@@ -744,19 +764,25 @@ export const OrderTrackingScreen: React.FC<OrderTrackingScreenProps> = ({
                             </div>
                           </div>
 
-                          {/* If order is not paid yet, allow paying via QR code directly on tracking screen */}
+                          {/* If order is not paid yet, allow paying via non-cash methods (QR / Card / E-Wallet) */}
                           {order.paymentStatus === 'Chưa thanh toán' && (
                             <button
                               type="button"
                               disabled={currentShift.isClosed}
-                              onClick={() => setPayingOrder(order)}
+                              onClick={() => {
+                                setPayingOrder(order);
+                                setTrackPayMethod('Chuyển khoản / QR');
+                                setTrackPayState(createInitialDirectPaymentState(order.total));
+                                setShowTrackQrModal(false);
+                                setTrackPayError(null);
+                              }}
                               className="px-4 py-2.5 rounded-xl bg-[#7d6254] hover:bg-[#684f42] disabled:bg-stone-400 disabled:cursor-not-allowed text-white font-mont font-bold text-xs shadow-sm flex items-center gap-1.5 shrink-0 transition"
                             >
                               <QrCode size={15} />
                               <span>
                                 {currentShift.isClosed
                                   ? 'Thu ngân chưa mở ca'
-                                  : 'Quét Mã QR Thanh Toán Ngay'}
+                                  : 'Thanh toán ngay (QR / Thẻ / Ví)'}
                               </span>
                             </button>
                           )}
@@ -970,24 +996,152 @@ export const OrderTrackingScreen: React.FC<OrderTrackingScreenProps> = ({
         )}
       </main>
 
-      {/* VietQR Payment Modal for unpaid tracked order */}
+      {/* Non-Cash Payment Modal for unpaid tracked order (QR / Card / E-Wallet only) */}
       {payingOrder && (
-        <VietQRPaymentModal
-          isOpen={true}
-          amount={payingOrder.total}
-          orderReference={payingOrder.id}
-          tableLabel={
-            payingOrder.type === 'Tại bàn'
-              ? `Bàn ${payingOrder.tableNumber}`
-              : 'Đóng gói Mang đi'
-          }
-          branchName={
-            branches.find((b) => b.id === payingOrder.branchId)?.name || 'NOPITA Coffee'
-          }
-          itemCount={payingOrder.lines.reduce((s, l) => s + l.quantity, 0)}
-          onConfirmPaid={handleConfirmQrPaymentForOrder}
-          onClose={() => setPayingOrder(null)}
-        />
+        <>
+          <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="w-full max-w-md bg-white dark:bg-[#382f2a] rounded-2xl p-5 shadow-2xl border border-[#b9a496]/50 space-y-3.5 text-xs">
+              <div className="flex items-center justify-between border-b border-[#b9a496]/40 pb-3">
+                <div>
+                  <h3 className="font-mont font-bold text-sm text-[#4a382d] dark:text-[#efe4da]">
+                    Thanh toán đơn hàng #{payingOrder.id}
+                  </h3>
+                  <p className="text-[11px] text-stone-500 mt-0.5 flex items-center gap-1">
+                    <Lock size={11} className="shrink-0" />
+                    Thanh toán online không tiền mặt (Tiền mặt vui lòng liên hệ Thu ngân)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPayingOrder(null)}
+                  className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="p-3 rounded-xl bg-[#f6eee6] dark:bg-stone-900/60 flex items-center justify-between">
+                <span className="font-semibold text-stone-600 dark:text-stone-300">Tổng cần thanh toán:</span>
+                <span className="font-mono tabular-nums font-black text-base text-[#4f7d5c] dark:text-emerald-300">
+                  {payingOrder.total.toLocaleString('vi-VN')} VND
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: 'Chuyển khoản / QR', label: 'Chuyển khoản / QR', icon: QrCode },
+                    { id: 'Thẻ ngân hàng', label: 'Thẻ ngân hàng', icon: CreditCard },
+                    { id: 'Ví điện tử (MoMo / ZaloPay)', label: 'Ví điện tử', icon: Wallet },
+                  ] as const
+                ).map((opt) => {
+                  const Icon = opt.icon;
+                  const isSelected = trackPayMethod === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setTrackPayMethod(opt.id);
+                        setTrackPayError(null);
+                      }}
+                      className={`px-2 py-2 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 transition ${
+                        isSelected
+                          ? 'bg-[#7d6254] text-white border-[#7d6254] shadow-xs'
+                          : 'bg-stone-50 dark:bg-stone-900 text-stone-700 dark:text-stone-300 border-stone-300 dark:border-stone-600'
+                      }`}
+                    >
+                      <Icon size={13} className="shrink-0" />
+                      <span className="truncate">{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <DirectPaymentPanel
+                paymentMethod={trackPayMethod}
+                totalAmount={payingOrder.total}
+                state={trackPayState}
+                onChange={setTrackPayState}
+                disabled={currentShift.isClosed}
+                onOpenQr={(provider) => {
+                  setTrackQrProvider(provider);
+                  setShowTrackQrModal(true);
+                }}
+              />
+
+              <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-1.5">
+                <AlertCircle size={13} className="shrink-0 mt-0.5 text-amber-600" />
+                <span>Nếu quý khách muốn thanh toán bằng <strong>Tiền mặt</strong>, vui lòng liên hệ trực tiếp <strong>Thu ngân</strong> tại quầy.</span>
+              </div>
+
+              {trackPayError && (
+                <div className="p-2.5 rounded-xl bg-red-50 border border-red-300 text-red-700 font-bold flex items-center gap-1.5">
+                  <AlertCircle size={14} className="shrink-0" />
+                  <span>{trackPayError}</span>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-[#b9a496]/30">
+                <button
+                  type="button"
+                  onClick={() => setPayingOrder(null)}
+                  className="px-4 py-2 rounded-xl bg-stone-100 dark:bg-stone-700 hover:bg-stone-200 font-bold"
+                >
+                  Đóng
+                </button>
+                {trackPayMethod === 'Thẻ ngân hàng' && (
+                  <button
+                    type="button"
+                    disabled={currentShift.isClosed}
+                    onClick={() => {
+                      if (!trackPayState.cardPosApproved) {
+                        setTrackPayError('Vui lòng bấm "Kết nối máy POS & Xác nhận quẹt thẻ" trước khi xác nhận.');
+                        return;
+                      }
+                      handleConfirmNonCashPaymentForOrder('Thẻ ngân hàng');
+                    }}
+                    className="px-4 py-2 rounded-xl bg-[#4f7d5c] hover:bg-[#3f6749] text-white font-bold shadow-xs"
+                  >
+                    Xác nhận đã thanh toán thẻ
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <VietQRPaymentModal
+            isOpen={showTrackQrModal}
+            amount={payingOrder.total}
+            orderReference={payingOrder.id}
+            tableLabel={
+              payingOrder.type === 'Tại bàn'
+                ? `Bàn ${payingOrder.tableNumber}`
+                : 'Đóng gói Mang đi'
+            }
+            branchName={
+              branches.find((b) => b.id === payingOrder.branchId)?.name || 'NOPITA Coffee'
+            }
+            itemCount={payingOrder.lines.reduce((s, l) => s + l.quantity, 0)}
+            paymentTitle={
+              trackQrProvider === 'VietQR'
+                ? 'MÃ VIETQR THANH TOÁN ĐƠN HÀNG'
+                : `MÃ QR VÍ ĐIỆN TỬ ${trackQrProvider.toUpperCase()}`
+            }
+            paymentSubtitle={
+              trackQrProvider === 'VietQR'
+                ? 'Quét mã VietQR bằng ứng dụng Ngân hàng (Napas 247)'
+                : `Quét mã bằng ứng dụng ${trackQrProvider} để thanh toán ngay`
+            }
+            providerBadge={trackQrProvider.toUpperCase()}
+            onConfirmPaid={() =>
+              handleConfirmNonCashPaymentForOrder(
+                trackQrProvider === 'VietQR' ? 'Chuyển khoản / QR' : `Ví điện tử (${trackQrProvider})`
+              )
+            }
+            onClose={() => setShowTrackQrModal(false)}
+          />
+        </>
       )}
     </div>
   );

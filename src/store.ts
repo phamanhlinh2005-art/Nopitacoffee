@@ -9,7 +9,6 @@ import {
   GiuNguyenLieuRecord,
   StockVoucher,
   Shift,
-  ShiftTransaction,
   NhanVien,
   Member,
   Promotion,
@@ -442,12 +441,6 @@ export interface AppStore {
 
   // Cashier & Payment
   openShift: (initialCash: number, openedDate?: string) => { success: boolean; error?: string };
-  addShiftTransaction: (
-    type: 'thu' | 'chi',
-    amount: number,
-    reason: string
-  ) => { success: boolean; transaction?: ShiftTransaction; error?: string };
-  deleteShiftTransaction: (txId: string) => { success: boolean; error?: string };
   closeShift: (actualCash: number, explanationNote: string, leftForNextShift: number) => { success: boolean; error?: string; shift?: Shift };
   payOrder: (orderId: string, method: string, amountGiven?: number) => { success: boolean; change?: number; error?: string };
   applyPromoToOrder: (orderId: string, code: string) => { success: boolean; error?: string };
@@ -2227,7 +2220,27 @@ export const useAppStore = create<AppStore>((set, get) => {
     roles: (() => {
       const saved: VaiTro[] = loadedState.roles || INITIAL_ROLES;
       const missing = INITIAL_ROLES.filter((ir) => !saved.some((r) => r.id === ir.id));
-      return [...saved, ...missing];
+      const needsServerPayMigration =
+        typeof window !== 'undefined' && !localStorage.getItem('nopita_rbac_server_noncash_v1');
+      if (needsServerPayMigration) {
+        try {
+          localStorage.setItem('nopita_rbac_server_noncash_v1', '1');
+        } catch {
+          // ignore storage quota errors
+        }
+      }
+      return [...saved, ...missing].map((r) => {
+        const cleaned = r.permissions.filter((p) => p !== 'expense.manage');
+        if (r.id === 'role-phucvu' && needsServerPayMigration && !cleaned.includes('payment.settle')) {
+          return {
+            ...r,
+            description:
+              'Quản lý sơ đồ bàn, gọi món tại bàn, thanh toán không tiền mặt (QR/Thẻ/Ví), theo dõi trạng thái và trả món cho khách',
+            permissions: [...cleaned, 'payment.settle'],
+          };
+        }
+        return cleaned.length !== r.permissions.length ? { ...r, permissions: cleaned } : r;
+      });
     })(),
     suppliers: (() => {
       const saved: NhaCungCap[] = loadedState.suppliers || INITIAL_SUPPLIERS;
@@ -2421,6 +2434,8 @@ export const useAppStore = create<AppStore>((set, get) => {
         return { success: false, error: SHIFT_CLOSED_ERROR };
       }
 
+      const isCashMethod = (paymentMethod || '').toLowerCase().includes('tiền mặt');
+
       if (state.currentUser) {
         if (!hasAnyPermission(['order.create', 'order.pos'])) {
           return {
@@ -2428,11 +2443,19 @@ export const useAppStore = create<AppStore>((set, get) => {
             error: 'Tài khoản của bạn không có quyền tạo đơn hàng (order.create / order.pos).',
           };
         }
-        if (isPaidOnline && !hasPermission('payment.settle')) {
-          return {
-            success: false,
-            error: 'Tài khoản của bạn không có quyền thu tiền / thanh toán ngay (payment.settle).',
-          };
+        if (isPaidOnline) {
+          if (!hasPermission('payment.settle')) {
+            return {
+              success: false,
+              error: 'Tài khoản của bạn không có quyền thu tiền / thanh toán ngay (payment.settle).',
+            };
+          }
+          if (isCashMethod && state.currentUser.role !== 'Thu ngân') {
+            return {
+              success: false,
+              error: 'Chỉ Thu ngân mới có quyền thu tiền mặt! Vui lòng chọn Chuyển khoản / QR, Thẻ ngân hàng hoặc Ví điện tử.',
+            };
+          }
         }
         if (promoCode && promoCode.trim() && !hasAnyPermission(['promo.apply', 'promo.manage'])) {
           return {
@@ -2440,6 +2463,11 @@ export const useAppStore = create<AppStore>((set, get) => {
             error: 'Tài khoản của bạn không có quyền áp dụng mã khuyến mãi (promo.apply).',
           };
         }
+      } else if (isPaidOnline && isCashMethod) {
+        return {
+          success: false,
+          error: 'Chỉ Thu ngân mới thu tiền mặt tại quầy! Quý khách vui lòng chọn Chuyển khoản / QR, Thẻ hoặc Ví điện tử.',
+        };
       }
 
       // Kiểm tra tồn kho chi tiết từng món + topping trên 100% lô còn hạn (A3)
@@ -4760,7 +4788,6 @@ export const useAppStore = create<AppStore>((set, get) => {
         initialCash,
         openedBy: state.currentUser?.name || 'Thu ngân',
         isClosed: false,
-        transactions: [],
       };
 
       syncState(
@@ -4824,15 +4851,9 @@ export const useAppStore = create<AppStore>((set, get) => {
         }
       });
 
-      const shiftTxs = current.transactions || [];
-      const otherIn = shiftTxs
-        .filter((tx) => tx.type === 'thu')
-        .reduce((sum, tx) => sum + tx.amount, 0);
-      const otherOut = shiftTxs
-        .filter((tx) => tx.type === 'chi')
-        .reduce((sum, tx) => sum + tx.amount, 0);
-
-      const expectedCash = current.initialCash + cashSales + otherIn - otherOut;
+      const otherIn = 0;
+      const otherOut = 0;
+      const expectedCash = current.initialCash + cashSales;
       const difference = actualCash - expectedCash;
 
       if (difference !== 0 && !explanationNote.trim()) {
@@ -4898,109 +4919,21 @@ export const useAppStore = create<AppStore>((set, get) => {
         'Đóng ca (Z-Report)',
         'Ca',
         `Ca #${current.id}`,
-        `Đóng ca #${current.id}. Thực tế: ${actualCash.toLocaleString('vi-VN')} VND · Thu phát sinh: +${otherIn.toLocaleString('vi-VN')} đ · Chi phát sinh: -${otherOut.toLocaleString('vi-VN')} đ (Lệch: ${difference.toLocaleString('vi-VN')} đ)`
+        `Đóng ca #${current.id}. Thực tế: ${actualCash.toLocaleString('vi-VN')} VND (Chênh lệch: ${difference.toLocaleString('vi-VN')} đ)`
       );
       return { success: true, shift: updatedShift };
-    },
-
-    addShiftTransaction: (type, amount, reason) => {
-      const state = get();
-      if (state.currentUser && !hasPermission('expense.manage')) {
-        return {
-          success: false,
-          error: 'Tài khoản của bạn không có quyền lập phiếu thu/chi phát sinh trong ca (expense.manage).',
-        };
-      }
-      const current = state.currentShift;
-      if (current.isClosed) {
-        return { success: false, error: 'Ca làm việc đang đóng. Hãy mở ca trước khi ghi nhận phiếu thu/chi.' };
-      }
-      const cleanAmount = Math.round(Number(amount) || 0);
-      if (cleanAmount <= 0) {
-        return { success: false, error: 'Số tiền phải lớn hơn 0 VND.' };
-      }
-      const cleanReason = reason.trim();
-      if (!cleanReason) {
-        return { success: false, error: 'Vui lòng nhập lý do thu/chi phát sinh.' };
-      }
-
-      const tx: ShiftTransaction = {
-        id: `${type === 'thu' ? 'PT' : 'PC'}-${Date.now().toString().slice(-5)}`,
-        type,
-        amount: cleanAmount,
-        reason: cleanReason,
-        createdAt: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-        createdBy: state.currentUser?.name || 'Thu ngân',
-      };
-
-      const updatedShift: Shift = {
-        ...current,
-        transactions: [tx, ...(current.transactions || [])],
-      };
-
-      syncState(
-        {
-          currentShift: updatedShift,
-          shifts: state.shifts.map((s) => (s.id === current.id ? updatedShift : s)),
-        },
-        'SHIFT_CHANGED',
-        {
-          actionDescription: `${type === 'thu' ? 'Thu' : 'Chi'} phát sinh ca #${current.id}: ${cleanAmount.toLocaleString('vi-VN')} đ (${cleanReason})`,
-        }
-      );
-
-      addAuditLog(
-        type === 'thu' ? 'Lập phiếu thu phát sinh trong ca' : 'Lập phiếu chi phát sinh trong ca',
-        'Ca',
-        `Ca #${current.id}`,
-        `${tx.id} · ${type === 'thu' ? 'Thu' : 'Chi'} ${cleanAmount.toLocaleString('vi-VN')} VND — Lý do: ${cleanReason}`
-      );
-      return { success: true, transaction: tx };
-    },
-
-    deleteShiftTransaction: (txId) => {
-      const state = get();
-      if (state.currentUser && !hasPermission('expense.manage')) {
-        return {
-          success: false,
-          error: 'Tài khoản của bạn không có quyền xóa phiếu thu/chi phát sinh (expense.manage).',
-        };
-      }
-      const current = state.currentShift;
-      if (current.isClosed) {
-        return { success: false, error: 'Không thể xóa phiếu thu/chi của ca đã đóng.' };
-      }
-      const target = (current.transactions || []).find((tx) => tx.id === txId);
-      if (!target) {
-        return { success: false, error: 'Không tìm thấy phiếu thu/chi cần xóa.' };
-      }
-
-      const updatedShift: Shift = {
-        ...current,
-        transactions: (current.transactions || []).filter((tx) => tx.id !== txId),
-      };
-
-      syncState(
-        {
-          currentShift: updatedShift,
-          shifts: state.shifts.map((s) => (s.id === current.id ? updatedShift : s)),
-        },
-        'SHIFT_CHANGED',
-        { actionDescription: `Xóa phiếu ${target.id} khỏi ca #${current.id}` }
-      );
-
-      addAuditLog(
-        'Xóa phiếu thu/chi ca',
-        'Ca',
-        `Ca #${current.id}`,
-        `Đã xóa phiếu ${target.id} (${target.type === 'thu' ? 'Thu' : 'Chi'} ${target.amount.toLocaleString('vi-VN')} VND — ${target.reason})`
-      );
-      return { success: true };
     },
 
     payOrder: (orderId, method, amountGiven) => {
       syncLatestStockFromStorage();
       const state = get();
+      const isCashMethod = (method || '').toLowerCase().includes('tiền mặt');
+      if (isCashMethod && (!state.currentUser || state.currentUser.role !== 'Thu ngân' || !hasPermission('payment.settle'))) {
+        return {
+          success: false,
+          error: 'Chỉ Thu ngân mới có quyền thu tiền mặt! Vui lòng thanh toán bằng Chuyển khoản / QR, Thẻ hoặc Ví điện tử.',
+        };
+      }
       if (state.currentUser && !hasPermission('payment.settle')) {
         return { success: false, error: 'Tài khoản của bạn không có quyền thu tiền / thanh toán (payment.settle).' };
       }

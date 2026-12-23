@@ -86,9 +86,6 @@ export const classifyAuditLog = (log: NhatKyHoatDong): AuditCategoryMeta => {
     text.includes('từ chối') ||
     text.includes('mở ca') ||
     text.includes('đóng ca') ||
-    text.includes('thu phát sinh') ||
-    text.includes('chi phát sinh') ||
-    text.includes('thu/chi ca') ||
     text.includes('phân ca') ||
     text.includes('lịch ca') ||
     text.includes('báo cáo') ||

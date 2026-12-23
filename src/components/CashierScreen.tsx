@@ -41,9 +41,6 @@ import {
   GitMerge,
   X,
   Lock,
-  Trash2,
-  ArrowDownLeft,
-  ArrowUpRight,
   UserPlus,
 } from 'lucide-react';
 
@@ -86,8 +83,6 @@ export const CashierScreen: React.FC<CashierScreenProps> = ({ onPrintReceipt }) 
     shifts,
     currentShift,
     openShift,
-    addShiftTransaction,
-    deleteShiftTransaction,
     closeShift,
     createOrder,
     appendItemsToOrder,
@@ -121,7 +116,6 @@ export const CashierScreen: React.FC<CashierScreenProps> = ({ onPrintReceipt }) 
   const canManageMembers = hasPermission('member.manage');
   const canViewOrders = hasPermission('orders.view');
   const canManageShift = hasPermission('shift.manage');
-  const canManageExpense = hasPermission('expense.manage');
 
   const allowedTabs = useMemo(() => {
     const list: ('order' | 'sodoban' | 'khachhang' | 'thanhtoan' | 'donhang' | 'dongca')[] = [];
@@ -131,9 +125,9 @@ export const CashierScreen: React.FC<CashierScreenProps> = ({ onPrintReceipt }) 
     if (canManageMembers) list.push('khachhang');
     if (canSettlePayment) list.push('thanhtoan');
     if (canViewOrders) list.push('donhang');
-    if (canManageShift || canManageExpense) list.push('dongca');
+    if (canManageShift) list.push('dongca');
     return list;
-  }, [canPosOrder, canManageMembers, canSettlePayment, canViewOrders, canManageShift, canManageExpense]);
+  }, [canPosOrder, canManageMembers, canSettlePayment, canViewOrders, canManageShift]);
 
   const activeBranch = branches.find((b) => b.id === activeBranchId) || branches[0];
   const branchTables = useMemo(
@@ -236,11 +230,6 @@ export const CashierScreen: React.FC<CashierScreenProps> = ({ onPrintReceipt }) 
   const [shiftExplanation, setShiftExplanation] = useState<string>('');
   const [leftForNext, setLeftForNext] = useState<number>(500000);
   const [shiftError, setShiftError] = useState<string>('');
-  const [txType, setTxType] = useState<'chi' | 'thu'>('chi');
-  const [txAmount, setTxAmount] = useState<number>(0);
-  const [txReason, setTxReason] = useState<string>('');
-  const [txError, setTxError] = useState<string>('');
-  const [txNotice, setTxNotice] = useState<string>('');
 
   // Payment popup state
   const [selectedPayOrder, setSelectedPayOrder] = useState<any>(null);
@@ -2806,203 +2795,11 @@ export const CashierScreen: React.FC<CashierScreenProps> = ({ onPrintReceipt }) 
                 .filter((o) => !o.paymentMethod.includes('Tiền mặt'))
                 .reduce((s, o) => s + o.total, 0);
               const totalShiftRevenue = cashSalesTotal + transferCardTotal;
-              const shiftTransactions = currentShift.transactions || [];
-              const otherInTotal = shiftTransactions
-                .filter((tx) => tx.type === 'thu')
-                .reduce((s, tx) => s + tx.amount, 0);
-              const otherOutTotal = shiftTransactions
-                .filter((tx) => tx.type === 'chi')
-                .reduce((s, tx) => s + tx.amount, 0);
-              const expectedCash = currentShift.initialCash + cashSalesTotal + otherInTotal - otherOutTotal;
+              const expectedCash = currentShift.initialCash + cashSalesTotal;
               const liveDiff = actualCashCounted - expectedCash;
 
               return (
             <div className="space-y-4 text-xs">
-              {/* Phiếu Thu / Chi phát sinh trong ca (Gắn quyền RBAC: expense.manage) */}
-              {canManageExpense && (
-                <div className="p-3.5 rounded-xl border border-[#b9a496]/50 bg-stone-50/80 dark:bg-[#3f352e] space-y-3">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div>
-                      <h4 className="font-mont font-bold text-sm text-[#7d6254] dark:text-amber-300">
-                        Phiếu Thu / Chi phát sinh trong ca
-                      </h4>
-                      <p className="text-[11px] text-stone-500 dark:text-stone-400">
-                        Ghi nhận chi lặt vặt (mua đá, tiền lẻ, giao hàng) hoặc thu bổ sung; tự động tính vào két tiền chốt ca.
-                      </p>
-                    </div>
-                    <div className="inline-flex rounded-lg border border-[#b9a496]/50 overflow-hidden bg-white dark:bg-stone-800">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTxType('chi');
-                          setTxError('');
-                        }}
-                        className={`px-3 py-1.5 text-[11px] font-bold flex items-center gap-1 transition ${
-                          txType === 'chi'
-                            ? 'bg-[#b5524a] text-white'
-                            : 'text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-700'
-                        }`}
-                      >
-                        <ArrowUpRight size={13} /> Chi phát sinh
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTxType('thu');
-                          setTxError('');
-                        }}
-                        className={`px-3 py-1.5 text-[11px] font-bold flex items-center gap-1 transition ${
-                          txType === 'thu'
-                            ? 'bg-[#4f7d5c] text-white'
-                            : 'text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-700'
-                        }`}
-                      >
-                        <ArrowDownLeft size={13} /> Thu phát sinh
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                    <div className="sm:col-span-4">
-                      <label className="block font-bold text-[11px] mb-1 text-stone-600 dark:text-stone-300">
-                        Số tiền (VND)
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        step={1000}
-                        value={txAmount || ''}
-                        onChange={(e) => {
-                          setTxAmount(Math.max(0, Number(e.target.value)));
-                          setTxError('');
-                        }}
-                        placeholder="VD: 50000"
-                        className="w-full px-2.5 py-2 text-xs border rounded-lg bg-white dark:bg-stone-900 border-[#b9a496] font-mono tabular-nums text-right font-bold"
-                      />
-                    </div>
-                    <div className="sm:col-span-5">
-                      <label className="block font-bold text-[11px] mb-1 text-stone-600 dark:text-stone-300">
-                        Lý do {txType === 'chi' ? 'chi' : 'thu'} (*)
-                      </label>
-                      <input
-                        type="text"
-                        value={txReason}
-                        onChange={(e) => {
-                          setTxReason(e.target.value);
-                          setTxError('');
-                        }}
-                        placeholder={
-                          txType === 'chi'
-                            ? 'VD: Mua thêm đá viên / trả phí ship...'
-                            : 'VD: Bổ sung tiền lẻ vào két...'
-                        }
-                        className="w-full px-2.5 py-2 text-xs border rounded-lg bg-white dark:bg-stone-900 border-[#b9a496]"
-                      />
-                    </div>
-                    <div className="sm:col-span-3 flex items-end">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTxError('');
-                          setTxNotice('');
-                          const res = addShiftTransaction(txType, txAmount, txReason);
-                          if (!res.success) {
-                            setTxError(res.error || 'Không thể lập phiếu thu/chi.');
-                            return;
-                          }
-                          setTxAmount(0);
-                          setTxReason('');
-                          setTxNotice(
-                            `Đã ghi nhận ${txType === 'thu' ? 'phiếu thu' : 'phiếu chi'} ${res.transaction?.id || ''}.`
-                          );
-                          setTimeout(() => setTxNotice(''), 3500);
-                        }}
-                        className={`w-full py-2 px-3 rounded-lg text-xs font-bold text-white transition flex items-center justify-center gap-1 ${
-                          txType === 'chi'
-                            ? 'bg-[#b5524a] hover:bg-[#96423c]'
-                            : 'bg-[#4f7d5c] hover:bg-[#3f6749]'
-                        }`}
-                      >
-                        <Plus size={14} /> Ghi nhận
-                      </button>
-                    </div>
-                  </div>
-
-                  {txError && (
-                    <div className="p-2 bg-red-100 text-red-700 rounded-lg font-bold text-[11px] flex items-center gap-1.5">
-                      <AlertCircle size={14} className="shrink-0" />
-                      <span>{txError}</span>
-                    </div>
-                  )}
-                  {txNotice && (
-                    <div className="p-2 bg-emerald-100 text-emerald-800 rounded-lg font-bold text-[11px] flex items-center gap-1.5">
-                      <CheckCircle2 size={14} className="shrink-0" />
-                      <span>{txNotice}</span>
-                    </div>
-                  )}
-
-                  {shiftTransactions.length > 0 && (
-                    <div className="border-t border-[#b9a496]/30 pt-2.5 space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px] font-bold text-stone-500">
-                        <span>Danh sách phiếu trong ca ({shiftTransactions.length})</span>
-                        <span className="font-mono tabular-nums">
-                          Thu: <b className="text-emerald-700">+{otherInTotal.toLocaleString('vi-VN')} đ</b> · Chi:{' '}
-                          <b className="text-red-700">-{otherOutTotal.toLocaleString('vi-VN')} đ</b>
-                        </span>
-                      </div>
-                      <div className="max-h-40 overflow-y-auto space-y-1 pr-0.5">
-                        {shiftTransactions.map((tx) => (
-                          <div
-                            key={tx.id}
-                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-[11px]"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span
-                                  className={`font-bold ${
-                                    tx.type === 'thu' ? 'text-emerald-700' : 'text-red-700'
-                                  }`}
-                                >
-                                  {tx.type === 'thu' ? 'THU' : 'CHI'}
-                                </span>
-                                <span className="font-mono text-stone-400">{tx.id}</span>
-                                <span className="text-stone-400">· {tx.createdAt}</span>
-                                <span className="text-stone-700 dark:text-stone-200 font-medium truncate">
-                                  {tx.reason}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span
-                                className={`font-mono tabular-nums font-bold ${
-                                  tx.type === 'thu' ? 'text-emerald-700' : 'text-red-700'
-                                }`}
-                              >
-                                {tx.type === 'thu' ? '+' : '-'}
-                                {tx.amount.toLocaleString('vi-VN')} đ
-                              </span>
-                              <button
-                                type="button"
-                                title="Xóa phiếu này"
-                                onClick={() => {
-                                  const res = deleteShiftTransaction(tx.id);
-                                  if (!res.success) {
-                                    setTxError(res.error || 'Không thể xóa phiếu.');
-                                  }
-                                }}
-                                className="p-1 text-stone-400 hover:text-red-600 transition"
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
               <div className="p-3.5 bg-[#f6eee6] dark:bg-[#44382f] rounded-xl space-y-2">
                 <div className="flex justify-between">
                   <span>Tiền mặt đầu ca:</span>
@@ -3012,18 +2809,6 @@ export const CashierScreen: React.FC<CashierScreenProps> = ({ onPrintReceipt }) 
                   <span>Doanh thu Tiền mặt trong ca:</span>
                   <b className="font-mono tabular-nums">{cashSalesTotal.toLocaleString('vi-VN')} VND</b>
                 </div>
-                {(otherInTotal > 0 || otherOutTotal > 0 || canManageExpense) && (
-                  <>
-                    <div className="flex justify-between text-emerald-700 dark:text-emerald-300">
-                      <span>Thu phát sinh trong ca:</span>
-                      <b className="font-mono tabular-nums">+{otherInTotal.toLocaleString('vi-VN')} VND</b>
-                    </div>
-                    <div className="flex justify-between text-red-700 dark:text-red-300">
-                      <span>Chi phát sinh trong ca:</span>
-                      <b className="font-mono tabular-nums">-{otherOutTotal.toLocaleString('vi-VN')} VND</b>
-                    </div>
-                  </>
-                )}
                 <div className="flex justify-between text-blue-700 dark:text-blue-300">
                   <span>Doanh thu Chuyển khoản / QR &amp; Thẻ (gộp):</span>
                   <b className="font-mono tabular-nums">{transferCardTotal.toLocaleString('vi-VN')} VND</b>
@@ -3033,7 +2818,7 @@ export const CashierScreen: React.FC<CashierScreenProps> = ({ onPrintReceipt }) 
                   <span className="font-mono tabular-nums">{totalShiftRevenue.toLocaleString('vi-VN')} VND</span>
                 </div>
                 <div className="flex justify-between text-[#7d6254] dark:text-amber-300 font-mont font-bold text-sm border-t border-[#b9a496]/30 pt-1.5">
-                  <span>Tiền mặt kỳ vọng trong két (Đầu ca + Tiền mặt + Thu − Chi):</span>
+                  <span>Tiền mặt kỳ vọng trong két (Đầu ca + Doanh thu Tiền mặt):</span>
                   <span className="font-mono tabular-nums">{expectedCash.toLocaleString('vi-VN')} VND</span>
                 </div>
               </div>

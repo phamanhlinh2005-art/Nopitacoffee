@@ -30,7 +30,6 @@ import {
   Check,
   Search,
   Sparkles,
-  Banknote,
   QrCode,
   CreditCard,
   Wallet,
@@ -44,8 +43,7 @@ import {
   Lock,
 } from 'lucide-react';
 
-const PAYMENT_OPTIONS = [
-  { id: 'Tiền mặt', label: 'Tiền mặt', icon: Banknote },
+const NON_CASH_PAYMENT_OPTIONS = [
   { id: 'Chuyển khoản / QR', label: 'Chuyển khoản / QR', icon: QrCode },
   { id: 'Thẻ ngân hàng', label: 'Thẻ ngân hàng', icon: CreditCard },
   { id: 'Ví điện tử (MoMo / ZaloPay)', label: 'Ví điện tử', icon: Wallet },
@@ -67,6 +65,7 @@ export const ServerScreen: React.FC = () => {
     currentShift,
     serveOrder,
     createOrder,
+    payOrder,
     appendItemsToOrder,
     transferTable,
     mergeTables,
@@ -136,8 +135,18 @@ export const ServerScreen: React.FC = () => {
   const [lookupPhoneInput, setLookupPhoneInput] = useState<string>('');
   const [lookupNotFound, setLookupNotFound] = useState<boolean>(false);
   const [serverCustomerNote, setServerCustomerNote] = useState<string>('');
-  const [serverPaymentMethod, setServerPaymentMethod] = useState<string>('Tiền mặt');
+  const [serverPaymentMethod, setServerPaymentMethod] = useState<string>('Chuyển khoản / QR');
   const [serverPayNow, setServerPayNow] = useState<boolean>(false);
+
+  // Settle existing unpaid table order modal (non-cash only: QR / Card / E-Wallet)
+  const [settlingTableOrderId, setSettlingTableOrderId] = useState<string | null>(null);
+  const [settleTableMethod, setSettleTableMethod] = useState<string>('Chuyển khoản / QR');
+  const [settleTablePayState, setSettleTablePayState] = useState<DirectPaymentState>(() =>
+    createInitialDirectPaymentState(0)
+  );
+  const [showTableQrModal, setShowTableQrModal] = useState<boolean>(false);
+  const [tableQrProvider, setTableQrProvider] = useState<string>('VietQR');
+  const [settleTableError, setSettleTableError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!canSettlePayment && serverPayNow) {
@@ -624,10 +633,10 @@ export const ServerScreen: React.FC = () => {
     }
 
     if (canSettlePayment && serverPayNow) {
-      if (serverPaymentMethod === 'Tiền mặt' && serverPayState.cashGiven < serverFinalTotal) {
+      if (serverPaymentMethod === 'Tiền mặt') {
         showMsg(
           'err',
-          `Tiền khách đưa chưa đủ! Còn thiếu ${(serverFinalTotal - serverPayState.cashGiven).toLocaleString('vi-VN')} VND.`
+          'Chỉ Thu ngân mới có quyền thu tiền mặt! Phục vụ vui lòng chọn Chuyển khoản / QR, Thẻ ngân hàng hoặc Ví điện tử.'
         );
         return;
       }
@@ -1102,7 +1111,24 @@ export const ServerScreen: React.FC = () => {
                                 Tổng: {order.total.toLocaleString('vi-VN')} đ •{' '}
                                 <span className="font-sans font-normal text-stone-500">{order.paymentMethod}</span>
                               </div>
-                              <div className="flex items-center gap-2 shrink-0">
+                              <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                                {order.paymentStatus === 'Chưa thanh toán' && canSettlePayment && (
+                                  <button
+                                    type="button"
+                                    disabled={currentShift.isClosed}
+                                    onClick={() => {
+                                      setSettlingTableOrderId(order.id);
+                                      setSettleTableMethod('Chuyển khoản / QR');
+                                      setSettleTablePayState(createInitialDirectPaymentState(order.total));
+                                      setSettleTableError(null);
+                                      setShowTableQrModal(false);
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg bg-[#7d6254] text-white text-xs font-bold hover:bg-[#685145] disabled:opacity-50 transition inline-flex items-center justify-center gap-1.5 shadow-sm whitespace-nowrap shrink-0"
+                                  >
+                                    <QrCode size={13} />
+                                    Thanh toán (QR / Thẻ / Ví)
+                                  </button>
+                                )}
                                 {order.status === 'Sẵn sàng' && canServeOrder && (
                                   <button
                                     onClick={() => {
@@ -1827,14 +1853,20 @@ export const ServerScreen: React.FC = () => {
                         />
                       </div>
 
-                      {/* Payment Method Selection — gated by RBAC payment.settle */}
+                      {/* Payment Method Selection — gated by RBAC payment.settle (Non-cash only for Server) */}
                       {canSettlePayment ? (
                         <div className="pt-1.5 border-t border-stone-200 dark:border-stone-700 space-y-2">
-                          <label className="block font-bold text-[11px] text-stone-700 dark:text-stone-300">
-                            Hình thức thanh toán khách chọn:
-                          </label>
-                          <div className="grid grid-cols-2 gap-1.5">
-                            {PAYMENT_OPTIONS.map((opt) => {
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <label className="block font-bold text-[11px] text-stone-700 dark:text-stone-300">
+                              Hình thức thanh toán không tiền mặt:
+                            </label>
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-stone-500">
+                              <Lock size={10} className="shrink-0" />
+                              Tiền mặt chỉ thu tại Thu ngân
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {NON_CASH_PAYMENT_OPTIONS.map((opt) => {
                               const Icon = opt.icon;
                               const isSelected = serverPaymentMethod === opt.id;
                               return (
@@ -1842,7 +1874,7 @@ export const ServerScreen: React.FC = () => {
                                   key={opt.id}
                                   type="button"
                                   onClick={() => setServerPaymentMethod(opt.id)}
-                                  className={`px-2 py-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 transition ${
+                                  className={`px-2 py-1.5 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 transition ${
                                     isSelected
                                       ? 'bg-[#7d6254] text-white border-[#7d6254] shadow-xs'
                                       : 'bg-stone-50 dark:bg-stone-900/50 text-stone-700 dark:text-stone-300 border-stone-300 dark:border-stone-600 hover:border-[#7d6254]'
@@ -2103,9 +2135,160 @@ export const ServerScreen: React.FC = () => {
             qrProvider === 'VietQR' ? 'Chuyển khoản / QR' : `Ví điện tử (${qrProvider})`
           )
         }
-        onSwitchToCounterPay={() => executeSendOrder(false, serverPaymentMethod)}
+        onSwitchToCounterPay={() => executeSendOrder(false, 'Thanh toán tại quầy')}
         onClose={() => setShowQrPaymentModal(false)}
       />
+
+      {/* Non-Cash Settlement Modal for Unpaid Table Order (QR / Card / E-Wallet only) */}
+      {settlingTableOrderId && (() => {
+        const targetOrder = orders.find((o) => o.id === settlingTableOrderId);
+        if (!targetOrder) return null;
+
+        const handleCompleteTableSettle = (methodLabel: string) => {
+          const res = payOrder(targetOrder.id, methodLabel, targetOrder.total);
+          if (!res.success) {
+            setSettleTableError(res.error || 'Không thể hoàn tất thanh toán.');
+            setShowTableQrModal(false);
+            return;
+          }
+          setShowTableQrModal(false);
+          setSettlingTableOrderId(null);
+          showMsg(
+            'ok',
+            `Đã thanh toán đơn ${targetOrder.id} (${targetOrder.total.toLocaleString('vi-VN')} VND) qua ${methodLabel}!`
+          );
+        };
+
+        return (
+          <>
+            <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="w-full max-w-md bg-white dark:bg-stone-800 rounded-2xl p-5 shadow-2xl border border-stone-200 dark:border-stone-700 space-y-3.5 text-xs">
+                <div className="flex items-center justify-between border-b border-stone-200 dark:border-stone-700 pb-3">
+                  <div>
+                    <h3 className="font-mont font-bold text-sm text-stone-900 dark:text-stone-100">
+                      Thanh toán đơn #{targetOrder.id} ({targetOrder.tableNumber ? `Bàn ${targetOrder.tableNumber}` : 'Mang đi'})
+                    </h3>
+                    <p className="text-[11px] text-stone-500 mt-0.5 flex items-center gap-1">
+                      <Lock size={11} className="shrink-0" />
+                      Chỉ áp dụng QR / Thẻ / Ví điện tử (Tiền mặt do Thu ngân thu)
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSettlingTableOrderId(null)}
+                    className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+
+                <div className="p-3 rounded-xl bg-[#f6eee6] dark:bg-stone-900/60 flex items-center justify-between">
+                  <span className="font-semibold text-stone-600 dark:text-stone-300">Số tiền cần thanh toán:</span>
+                  <span className="font-mono tabular-nums font-black text-base text-[#4f7d5c] dark:text-emerald-300">
+                    {targetOrder.total.toLocaleString('vi-VN')} VND
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {NON_CASH_PAYMENT_OPTIONS.map((opt) => {
+                    const Icon = opt.icon;
+                    const isSelected = settleTableMethod === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setSettleTableMethod(opt.id);
+                          setSettleTableError(null);
+                        }}
+                        className={`px-2 py-2 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 transition ${
+                          isSelected
+                            ? 'bg-[#7d6254] text-white border-[#7d6254] shadow-xs'
+                            : 'bg-stone-50 dark:bg-stone-900 text-stone-700 dark:text-stone-300 border-stone-300 dark:border-stone-600'
+                        }`}
+                      >
+                        <Icon size={13} className="shrink-0" />
+                        <span className="truncate">{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <DirectPaymentPanel
+                  paymentMethod={settleTableMethod}
+                  totalAmount={targetOrder.total}
+                  state={settleTablePayState}
+                  onChange={setSettleTablePayState}
+                  disabled={currentShift.isClosed}
+                  onOpenQr={(provider) => {
+                    setTableQrProvider(provider);
+                    setShowTableQrModal(true);
+                  }}
+                />
+
+                {settleTableError && (
+                  <div className="p-2.5 rounded-xl bg-red-50 border border-red-300 text-red-700 font-bold flex items-center gap-1.5">
+                    <AlertCircle size={14} className="shrink-0" />
+                    <span>{settleTableError}</span>
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-stone-200 dark:border-stone-700">
+                  <button
+                    type="button"
+                    onClick={() => setSettlingTableOrderId(null)}
+                    className="px-4 py-2 rounded-xl bg-stone-100 dark:bg-stone-700 hover:bg-stone-200 font-bold"
+                  >
+                    Đóng
+                  </button>
+                  {settleTableMethod === 'Thẻ ngân hàng' && (
+                    <button
+                      type="button"
+                      disabled={currentShift.isClosed}
+                      onClick={() => {
+                        if (!settleTablePayState.cardPosApproved) {
+                          setSettleTableError('Vui lòng bấm "Kết nối máy POS & Xác nhận quẹt thẻ" trước khi xác nhận.');
+                          return;
+                        }
+                        handleCompleteTableSettle('Thẻ ngân hàng');
+                      }}
+                      className="px-4 py-2 rounded-xl bg-[#4f7d5c] hover:bg-[#3f6749] text-white font-bold shadow-xs"
+                    >
+                      Xác nhận đã quẹt thẻ
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <VietQRPaymentModal
+              isOpen={showTableQrModal}
+              amount={targetOrder.total}
+              orderReference={targetOrder.id}
+              tableLabel={targetOrder.tableNumber ? `Bàn ${targetOrder.tableNumber}` : 'Mang đi'}
+              branchName={activeBranch?.name || 'NOPITA Coffee'}
+              itemCount={targetOrder.lines.reduce((s, l) => s + l.quantity, 0)}
+              paymentTitle={
+                tableQrProvider === 'VietQR'
+                  ? 'MÃ VIETQR THANH TOÁN ĐƠN HÀNG'
+                  : `MÃ QR VÍ ĐIỆN TỬ ${tableQrProvider.toUpperCase()}`
+              }
+              paymentSubtitle={
+                tableQrProvider === 'VietQR'
+                  ? 'Quét mã VietQR bằng ứng dụng Ngân hàng (Napas 247)'
+                  : `Quét mã bằng ứng dụng ${tableQrProvider} để thanh toán ngay`
+              }
+              providerBadge={tableQrProvider.toUpperCase()}
+              onConfirmPaid={() =>
+                handleCompleteTableSettle(
+                  tableQrProvider === 'VietQR' ? 'Chuyển khoản / QR' : `Ví điện tử (${tableQrProvider})`
+                )
+              }
+              onClose={() => setShowTableQrModal(false)}
+            />
+          </>
+        );
+      })()}
 
       {/* Quick Member Loyalty Lookup Modal for Server */}
       {showMemberLookupModal && (() => {

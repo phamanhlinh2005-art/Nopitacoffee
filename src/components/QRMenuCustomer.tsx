@@ -4,6 +4,11 @@ import { useAppStore, isPromotionValidForBranch } from '../store';
 import { ProductImage } from './ProductImage';
 import { NopitaLogo } from './NopitaLogo';
 import { VietQRPaymentModal } from './VietQRPaymentModal';
+import {
+  DirectPaymentPanel,
+  DirectPaymentState,
+  createInitialDirectPaymentState,
+} from './DirectPaymentPanel';
 import { MemberLoyaltySelector, getTierBadgeStyle } from './MemberLoyaltySelector';
 import {
   calculateOrderLoyaltyPricing,
@@ -43,6 +48,7 @@ import {
   X,
   ArrowRight,
   Sparkles,
+  Wallet,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -195,8 +201,12 @@ export const QRMenuCustomer: React.FC<QRMenuCustomerProps> = ({
   const [table, setTable] = useState<number>(matchedTable ? matchedTable.id : branchTables[0]?.id || 1);
   const [orderType, setOrderType] = useState<'Tại bàn' | 'Mang đi'>('Tại bàn');
   const [paymentMethod, setPaymentMethod] = useState<
-    'Thẻ / Ví điện tử / QR' | 'Thanh toán tại quầy'
-  >('Thẻ / Ví điện tử / QR');
+    'Chuyển khoản / QR' | 'Thẻ ngân hàng' | 'Ví điện tử (MoMo / ZaloPay)' | 'Thanh toán tại quầy'
+  >('Chuyển khoản / QR');
+  const [custPayState, setCustPayState] = useState<DirectPaymentState>(() =>
+    createInitialDirectPaymentState(0)
+  );
+  const [custQrProvider, setCustQrProvider] = useState<string>('VietQR');
 
   // Customer promo & membership options
   const [memberPhone, setMemberPhone] = useState('');
@@ -685,6 +695,7 @@ export const QRMenuCustomer: React.FC<QRMenuCustomerProps> = ({
     setAppliedPromo(null);
     setPromoCodeInput('');
     setCustomerOrderNote('');
+    setCustPayState(createInitialDirectPaymentState(0));
     setIsMobileCartOpen(false);
   };
 
@@ -708,11 +719,29 @@ export const QRMenuCustomer: React.FC<QRMenuCustomerProps> = ({
 
     setErrorMessage('');
 
-    // If customer chose QR / Online payment, generate and display the VietQR Payment Code Modal first!
-    if (paymentMethod === 'Thẻ / Ví điện tử / QR') {
+    // Non-cash self-payment options for Customer (QR / E-Wallet / Card — never Cash)
+    if (paymentMethod === 'Chuyển khoản / QR') {
       const refCode = `TT${Date.now().toString().slice(-5)}`;
+      setCustQrProvider('VietQR');
       setQrTransactionRef(refCode);
       setShowQrPaymentModal(true);
+      return;
+    }
+    if (paymentMethod === 'Ví điện tử (MoMo / ZaloPay)') {
+      const refCode = `TT${Date.now().toString().slice(-5)}`;
+      setCustQrProvider(custPayState.eWalletProvider);
+      setQrTransactionRef(refCode);
+      setShowQrPaymentModal(true);
+      return;
+    }
+    if (paymentMethod === 'Thẻ ngân hàng') {
+      if (!custPayState.cardPosApproved) {
+        setErrorMessage(
+          'Vui lòng bấm "Kết nối máy POS & Xác nhận quẹt thẻ" trước khi hoàn tất đặt món bằng Thẻ ngân hàng!'
+        );
+        return;
+      }
+      executeSubmitOrder(true, 'Thẻ ngân hàng');
       return;
     }
 
@@ -1126,33 +1155,96 @@ export const QRMenuCustomer: React.FC<QRMenuCustomerProps> = ({
             />
           </div>
 
-          {/* Payment Method */}
-          <div>
-            <label className="block font-bold mb-1 text-[11px]">Phương thức thanh toán:</label>
-            <div className="grid grid-cols-1 gap-1.5">
-              <label className="flex items-center gap-2 p-2 rounded-lg border border-[#b9a496]/50 cursor-pointer text-[11px]">
-                <input
-                  type="radio"
-                  name="cust-pay"
-                  checked={paymentMethod === 'Thẻ / Ví điện tử / QR'}
-                  onChange={() => setPaymentMethod('Thẻ / Ví điện tử / QR')}
-                  className="accent-[#7d6254]"
-                />
-                <CreditCard size={14} className="text-[#7d6254]" />
-                <span>Thẻ / Ví điện tử / QR (Thanh toán online)</span>
-              </label>
-              <label className="flex items-center gap-2 p-2 rounded-lg border border-[#b9a496]/50 cursor-pointer text-[11px]">
-                <input
-                  type="radio"
-                  name="cust-pay"
-                  checked={paymentMethod === 'Thanh toán tại quầy'}
-                  onChange={() => setPaymentMethod('Thanh toán tại quầy')}
-                  className="accent-[#7d6254]"
-                />
-                <Store size={14} className="text-[#7d6254]" />
-                <span>Thanh toán tại quầy (Tiền mặt / Thẻ)</span>
-              </label>
+          {/* Payment Method — Customers can pay directly via QR / Card / E-Wallet; Cash only at Cashier counter */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <label className="block font-bold text-[11px]">Phương thức thanh toán:</label>
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-stone-500">
+                <Lock size={10} className="shrink-0" />
+                Tiền mặt chỉ thu tại Thu ngân
+              </span>
             </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'Chuyển khoản / QR', label: 'Chuyển khoản / QR', icon: QrCode },
+                  { id: 'Thẻ ngân hàng', label: 'Thẻ ngân hàng', icon: CreditCard },
+                  { id: 'Ví điện tử (MoMo / ZaloPay)', label: 'Ví điện tử', icon: Wallet },
+                ] as const
+              ).map((opt) => {
+                const Icon = opt.icon;
+                const isSelected = paymentMethod === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setPaymentMethod(opt.id);
+                      setErrorMessage('');
+                    }}
+                    className={`px-2 py-2 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 transition ${
+                      isSelected
+                        ? 'bg-[#7d6254] text-white border-[#7d6254] shadow-xs'
+                        : 'bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-200 border-[#b9a496]/60 hover:border-[#7d6254]'
+                    }`}
+                  >
+                    <Icon size={13} className="shrink-0" />
+                    <span className="truncate">{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPaymentMethod('Thanh toán tại quầy');
+                setErrorMessage('');
+              }}
+              className={`w-full flex items-center justify-between gap-2 p-2 rounded-lg border text-[11px] font-semibold transition ${
+                paymentMethod === 'Thanh toán tại quầy'
+                  ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200'
+                  : 'border-[#b9a496]/50 bg-transparent text-stone-600 dark:text-stone-300 hover:border-[#7d6254]'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Store size={14} className="text-[#7d6254] shrink-0" />
+                <span>Trả tiền mặt tại quầy Thu ngân (Thanh toán sau)</span>
+              </span>
+              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-stone-200/80 dark:bg-stone-700 text-stone-700 dark:text-stone-200 whitespace-nowrap">
+                Liên hệ Thu ngân
+              </span>
+            </button>
+
+            {paymentMethod === 'Thanh toán tại quầy' ? (
+              <div className="p-2.5 rounded-lg bg-amber-50/90 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-800 text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed flex items-start gap-1.5">
+                <AlertCircle size={14} className="shrink-0 mt-0.5 text-amber-600" />
+                <span>
+                  Chỉ <strong>Thu ngân</strong> mới có quyền thu tiền mặt. Đơn hàng sẽ được gửi ngay sang quầy pha chế — quý khách vui lòng liên hệ Thu ngân tại quầy để thanh toán tiền mặt.
+                </span>
+              </div>
+            ) : (
+              cart.length > 0 && (
+                <DirectPaymentPanel
+                  paymentMethod={paymentMethod}
+                  totalAmount={finalTotal}
+                  state={custPayState}
+                  onChange={setCustPayState}
+                  disabled={currentShift.isClosed}
+                  onOpenQr={(provider) => {
+                    if (cart.length === 0) return;
+                    const check = validateCartBeforeSubmit(cart);
+                    if (!check.valid) {
+                      setStockConflictsModal(check.conflicts);
+                      return;
+                    }
+                    setCustQrProvider(provider);
+                    setQrTransactionRef(`TT${Date.now().toString().slice(-5)}`);
+                    setShowQrPaymentModal(true);
+                  }}
+                />
+              )
+            )}
           </div>
 
           {/* Summary & Submit */}
@@ -2333,7 +2425,23 @@ export const QRMenuCustomer: React.FC<QRMenuCustomerProps> = ({
         }
         branchName={matchedBranch?.name || 'NOPITA Coffee'}
         itemCount={totalCartItems}
-        onConfirmPaid={() => executeSubmitOrder(true, 'Thẻ / Ví điện tử / QR')}
+        paymentTitle={
+          custQrProvider === 'VietQR'
+            ? 'MÃ VIETQR THANH TOÁN ĐƠN HÀNG'
+            : `MÃ QR VÍ ĐIỆN TỬ ${custQrProvider.toUpperCase()}`
+        }
+        paymentSubtitle={
+          custQrProvider === 'VietQR'
+            ? 'Quét mã VietQR bằng ứng dụng Ngân hàng (Napas 247)'
+            : `Quét mã bằng ứng dụng ${custQrProvider} để thanh toán ngay`
+        }
+        providerBadge={custQrProvider.toUpperCase()}
+        onConfirmPaid={() =>
+          executeSubmitOrder(
+            true,
+            custQrProvider === 'VietQR' ? 'Chuyển khoản / QR' : `Ví điện tử (${custQrProvider})`
+          )
+        }
         onSwitchToCounterPay={() => {
           setPaymentMethod('Thanh toán tại quầy');
           executeSubmitOrder(false, 'Thanh toán tại quầy');

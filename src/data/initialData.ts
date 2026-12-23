@@ -151,14 +151,14 @@ export const INITIAL_ROLES: VaiTro[] = [
   {
     id: 'role-phucvu',
     name: 'Phục vụ',
-    description: 'Quản lý sơ đồ bàn, gọi món tại bàn, theo dõi trạng thái và trả món cho khách',
-    permissions: ['tables.view', 'tables.status', 'order.create', 'order.serve'],
+    description: 'Quản lý sơ đồ bàn, gọi món tại bàn, thanh toán không tiền mặt (QR/Thẻ/Ví), theo dõi trạng thái và trả món cho khách',
+    permissions: ['tables.view', 'tables.status', 'order.create', 'order.serve', 'payment.settle'],
   },
   {
     id: 'role-thungan',
     name: 'Thu ngân',
     description: 'Mở/đóng ca Z-report, tạo đơn POS, thanh toán tiền mặt/thẻ/QR, áp khuyến mãi, tích điểm hội viên',
-    permissions: ['shift.manage', 'order.pos', 'payment.settle', 'promo.apply', 'member.manage', 'orders.view', 'expense.manage'],
+    permissions: ['shift.manage', 'order.pos', 'payment.settle', 'promo.apply', 'member.manage', 'orders.view'],
   },
   {
     id: 'role-phache',

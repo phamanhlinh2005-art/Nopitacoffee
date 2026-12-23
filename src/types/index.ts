@@ -302,16 +302,7 @@ export interface StockVoucher {
 
 export type PhieuNhapKho = StockVoucher;
 
-// 17. Ca làm việc (Shift) & Phiếu Thu/Chi phát sinh trong ca
-export interface ShiftTransaction {
-  id: string;
-  type: 'thu' | 'chi';
-  amount: number;
-  reason: string;
-  createdAt: string;
-  createdBy: string;
-}
-
+// 17. Ca làm việc (Shift)
 export interface Shift {
   id: number;
   branchId?: string;
@@ -322,7 +313,6 @@ export interface Shift {
   openedBy?: string;
   closedBy?: string;
   isClosed: boolean;
-  transactions?: ShiftTransaction[];
   actualCashCounted?: number;
   difference?: number;
   explanationNote?: string;
